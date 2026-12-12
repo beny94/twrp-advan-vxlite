@@ -1,0 +1,102 @@
+name: Build TWRP - ADVAN TAB VX LITE (1013)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout device tree
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          df -h .
+
+      - name: Install build dependencies
+        run: |
+          sudo apt update
+          sudo apt -y install gperf gcc-multilib gcc-10-multilib g++-multilib g++-10-multilib \
+            libc6-dev lib32ncurses-dev x11proto-core-dev libx11-dev tree lib32z-dev \
+            libgl1-mesa-dev libxml2-utils xsltproc bc ccache lib32readline-dev lib32z1-dev \
+            liblz4-tool libncurses-dev libsdl1.2-dev libxml2 lzop pngcrush schedtool \
+            squashfs-tools imagemagick libbz2-dev lzma qemu-user-static libstdc++-10-dev \
+            python3 python-is-python3
+
+      - name: Install OpenJDK 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '11'
+
+      - name: Install repo tool
+        run: |
+          mkdir -p "$HOME/bin"
+          curl https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Init and sync TWRP 12.1 source (shallow)
+        run: |
+          git config --global user.name "twrp-builder"
+          git config --global user.email "builder@users.noreply.github.com"
+          mkdir -p "$GITHUB_WORKSPACE/build"
+          cd "$GITHUB_WORKSPACE/build"
+          repo init --depth=1 \
+            -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
+            -b twrp-12.1
+          repo sync -j"$(nproc --all)" --force-sync --no-tags
+
+      - name: Install device tree (with stock kernel + DTB)
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/build/device/advan"
+          cp -a "$GITHUB_WORKSPACE/device/advan/ADVAN_TAB_VX_LITE" \
+                "$GITHUB_WORKSPACE/build/device/advan/"
+          ls -lh "$GITHUB_WORKSPACE/build/device/advan/ADVAN_TAB_VX_LITE/prebuilt/"
+
+      - name: Add swap
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 12
+
+      - name: Build TWRP boot image
+        run: |
+          cd "$GITHUB_WORKSPACE/build"
+          source build/envsetup.sh
+          export ALLOW_MISSING_DEPENDENCIES=true
+          lunch twrp_ADVAN_TAB_VX_LITE-eng
+          mka bootimage -j"$(nproc --all)"
+
+      - name: Collect output images
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          OUT="$GITHUB_WORKSPACE/build/out/target/product/ADVAN_TAB_VX_LITE"
+          for f in boot.img vbmeta.img; do
+            [ -f "$OUT/$f" ] && cp "$OUT/$f" "$GITHUB_WORKSPACE/output/"
+          done
+          ls -lh "$GITHUB_WORKSPACE/output"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: twrp-ADVAN_TAB_VX_LITE
+          path: output/*
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: twrp-${{ github.run_id }}
+          name: TWRP ADVAN_TAB_VX_LITE (run ${{ github.run_id }})
+          body: |
+            TWRP 3.7.x dari source (`twrp-12.1`) untuk ADVAN TAB VX LITE / Alldocube iPlay 50 rebrand.
+
+            Test dulu dengan: `fastboot boot boot.img`
+            Jangan flash permanen sebelum tested.
+          files: output/*
