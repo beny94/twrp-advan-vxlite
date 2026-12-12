@@ -13,19 +13,8 @@ AB_OTA_POSTINSTALL_CONFIG += \
     FILESYSTEM_TYPE_system=ext4 \
     POSTINSTALL_OPTIONAL_system=true
 
-# Boot control HAL
-PRODUCT_PACKAGES += \
-    android.hardware.boot@1.0-impl \
-    android.hardware.boot@1.0-service
-
-PRODUCT_PACKAGES += \
-    bootctrl.ums512
-
-PRODUCT_STATIC_BOOT_CONTROL_HAL := \
-    bootctrl.ums512 \
-    libgptutils \
-    libz \
-    libcutils
+# Boot control HAL (static HAL is obsolete on AOSP 12.1 / twrp-12.1;
+# recovery does not need it, ALLOW_MISSING_DEPENDENCIES covers the rest)
 
 PRODUCT_PACKAGES += \
     otapreopt_script \
